@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D 模型檢視器｜本機開啟 OBJ / STL</title>
+<meta name="description" content="在瀏覽器本機解析並檢視 OBJ 與 STL（ASCII／二進位）3D 模型，檔案永不上傳；內建範例模型、軌道旋轉、實心／線框／點雲模式。">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;background:#0b1017;color:#e8eef7}
+header{max-width:1120px;margin:auto;padding:24px 16px 4px}
+h1{margin:0;font-size:clamp(27px,5vw,42px)}
+.sub{color:#a7b6cc;line-height:1.75;max-width:800px}
+.wrap{max-width:1120px;margin:auto;padding:10px 16px 34px}
+.card{background:#131c29;border:1px solid #26374f;border-radius:16px;padding:16px;margin:14px 0}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.controls+.controls{margin-top:12px}
+input,select,button{font:inherit;border-radius:10px;border:1px solid #38506f;background:#0d1521;color:#e8eef7;padding:9px 12px}
+button{cursor:pointer;background:#1b2c44}button:hover{background:#26405f}
+button.primary{background:#f59e0b;border-color:#f59e0b;color:#2a1a00;font-weight:700}
+button[aria-pressed="true"]{background:#38bdf8;color:#04222e;border-color:#38bdf8}
+input[type=color]{padding:2px;width:52px;height:40px}
+input[type=file]{max-width:100%}
+label{color:#c6d4e8}
+canvas{width:100%;height:auto;display:block;background:radial-gradient(circle at 50% 38%,#1c2c44,#0a0f16 75%);border-radius:14px;touch-action:none;cursor:grab;box-shadow:0 14px 44px rgba(0,0,0,.5)}
+canvas:active{cursor:grabbing}
+canvas.dragover{outline:3px dashed #f59e0b;outline-offset:-8px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
+.stat{background:#0d1521;border:1px solid #26374f;border-radius:12px;padding:10px 12px}
+.stat b{display:block;font-size:19px;margin-top:2px;word-break:break-all}
+.stat span{color:#93a7c2;font-size:13px}
+.muted{color:#a7b6cc;line-height:1.75}
+.error{color:#fda4af}
+footer{max-width:1120px;margin:auto;padding:0 16px 36px;color:#7d90ac;font-size:13px;line-height:1.85}
+@media(max-width:560px){.card{padding:13px}button,input,select{padding:10px 12px}}
+</style></head><body>
+<header>
+<h1>🧊 3D 模型檢視器</h1>
+<p class="sub">開啟你電腦裡的 <strong>.obj</strong> 或 <strong>.stl</strong>（ASCII 與二進位皆可）模型直接檢視——檔案只在你的瀏覽器裡解析，<strong>永遠不會上傳</strong>。也可以先玩玩內建範例：立方體、二十面體、環面、環面扭結與近似茶壺。</p>
+</header>
+<main class="wrap">
+<section class="card" aria-label="控制面板">
+<div class="controls">
+<label for="file">開啟模型檔案</label>
+<input type="file" id="file" accept=".obj,.stl">
+<label for="sample">內建範例</label>
+<select id="sample">
+<option value="torusKnot">環面扭結</option>
+<option value="teapot">近似茶壺</option>
+<option value="torus">環面（甜甜圈）</option>
+<option value="icosahedron">二十面體</option>
+<option value="cube">立方體</option>
+</select>
+</div>
+<div class="controls" role="group" aria-label="顯示模式">
+<button type="button" id="modeSolid" aria-pressed="true">實心</button>
+<button type="button" id="modeWireframe" aria-pressed="false">線框</button>
+<button type="button" id="modePoints" aria-pressed="false">點雲</button>
+<label for="color">模型顏色</label>
+<input type="color" id="color" value="#f59e0b">
+<label><input type="checkbox" id="autoRotate" checked> 自動旋轉</label>
+<label><input type="checkbox" id="cull"> 背面剔除</label>
+<button type="button" id="resetView">重置視角</button>
+<button type="button" id="exportPng" class="primary">⬇ 匯出 PNG</button>
+</div>
+<p class="muted" style="margin:12px 0 0">操作：<strong>拖曳</strong>旋轉、<strong>滾輪／雙指捏合</strong>縮放、<strong>Shift＋拖曳或右鍵拖曳</strong>平移；也可以把模型檔案直接<strong>拖放到畫布</strong>上。</p>
+<p id="msg" class="muted" aria-live="polite" style="margin:6px 0 0"></p>
+</section>
+<section class="card">
+<canvas id="cv" width="960" height="600" aria-label="3D 模型畫布"></canvas>
+<div class="stats" id="stats"></div>
+</section>
+<section class="card">
+<h2 style="margin-top:0">它怎麼畫出 3D？</h2>
+<p class="muted">這裡沒有用任何 3D 函式庫：模型頂點先繞 Y 軸、X 軸旋轉，再以透視投影壓到 2D 畫面；三角形依深度由遠到近排序後逐一上色（畫家演算法），顏色深淺來自面法向量與光線方向的夾角（平面著色）。OBJ 的斜線索引（v/vt/vn）與負索引、STL 的 ASCII 與二進位格式都在本機解析。</p>
+</section>
+</main>
+<footer>
+<p>免責聲明：本網站為非營利之教育與娛樂用途。模型檔案僅在本機瀏覽器解析、不上傳任何資料；顯示結果為簡化渲染，不適用於工程驗證、3D 列印尺寸確認或任何專業用途，請以專業軟體為準。</p>
+</footer>
+<script>
+(function(){
+"use strict";
+var W=960,H=600;
+// ---------- vector helpers ----------
+function sub(a,b){return[a[0]-b[0],a[1]-b[1],a[2]-b[2]];}
+function cross(a,b){return[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];}
+function dot(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+function normalize(v){var l=Math.hypot(v[0],v[1],v[2]);return l<1e-12?[0,0,0]:[v[0]/l,v[1]/l,v[2]/l];}
+function faceNormal(a,b,c){return normalize(cross(sub(b,a),sub(c,a)));}
+// ---------- parsers ----------
+function parseOBJ(text){
+  var vertices=[],faces=[],name="";
+  var lines=String(text).split(/\r?\n/);
+  for(var li=0;li<lines.length;li++){
+    var line=lines[li].trim();
+    if(!line||line.charAt(0)==="#")continue;
+    var parts=line.split(/\s+/);
+    var head=parts[0];
+    if(head==="v"){
+      vertices.push([parseFloat(parts[1])||0,parseFloat(parts[2])||0,parseFloat(parts[3])||0]);
+    }else if(head==="o"||head==="g"){
+      if(!name&&parts[1])name=parts.slice(1).join(" ");
+    }else if(head==="f"){
+      var idx=[];
+      for(var i=1;i<parts.length;i++){
+        var token=parts[i].split("/")[0]; // v, v/vt, v//vn, v/vt/vn
+        if(token==="")continue;
+        var n=parseInt(token,10);
+        if(!isFinite(n)||n===0)continue;
+        var resolved=n>0?n-1:vertices.length+n; // negative = relative to latest vertex
+        if(resolved>=0&&resolved<vertices.length)idx.push(resolved);
+      }
+      for(var k=1;k+1<idx.length;k++)faces.push([idx[0],idx[k],idx[k+1]]); // fan triangulation
+    }
+    // vt / vn / usemtl / mtllib / s ... are intentionally ignored
+  }
+  return{vertices:vertices,faces:faces,name:name,format:"obj"};
+}
+function dedupeSoup(triangles){
+  // triangles: array of [a,b,c] vertex triples -> indexed model
+  var map={},vertices=[],faces=[];
+  function indexOf(v){
+    var key=v[0]+","+v[1]+","+v[2];
+    if(!(key in map)){map[key]=vertices.length;vertices.push(v);}
+    return map[key];
+  }
+  triangles.forEach(function(tri){faces.push([indexOf(tri[0]),indexOf(tri[1]),indexOf(tri[2])]);});
+  return{vertices:vertices,faces:faces};
+}
+function parseSTLAscii(text){
+  var triangles=[],current=[];
+  var re=/vertex\s+([-\d.eE+]+)\s+([-\d.eE+]+)\s+([-\d.eE+]+)/g,m;
+  var nameMatch=/^\s*solid\s+(.*)$/m.exec(text);
+  while((m=re.exec(text))!==null){
+    current.push([parseFloat(m[1]),parseFloat(m[2]),parseFloat(m[3])]);
+    if(current.length===3){triangles.push(current);current=[];}
+  }
+  var model=dedupeSoup(triangles);
+  model.name=nameMatch?nameMatch[1].trim():"";model.format="stl-ascii";
+  return model;
+}
+function toDataView(input){
+  if(!input||typeof input!=="object")return null;
+  // Duck-typing instead of instanceof so buffers from another realm still work.
+  if(typeof input.getUint32==="function"&&typeof input.getFloat32==="function")return input;
+  if(typeof ArrayBuffer!=="undefined"&&ArrayBuffer.isView&&ArrayBuffer.isView(input)){
+    return new DataView(input.buffer,input.byteOffset,input.byteLength);
+  }
+  if(typeof input.byteLength==="number"){
+    try{return new DataView(input);}catch(e){return null;}
+  }
+  return null;
+}
+function parseSTLBinary(input){
+  var view=toDataView(input);
+  if(!view||view.byteLength<84)throw new Error("STL 二進位檔案太短");
+  var count=view.getUint32(80,true);
+  var triangles=[];
+  for(var i=0;i<count;i++){
+    var off=84+i*50;
+    if(off+50>view.byteLength)break;
+    var tri=[];
+    for(var v=0;v<3;v++){
+      var vo=off+12+v*12; // skip stored normal (12 bytes)
+      tri.push([view.getFloat32(vo,true),view.getFloat32(vo+4,true),view.getFloat32(vo+8,true)]);
+    }
+    triangles.push(tri);
+  }
+  var model=dedupeSoup(triangles);
+  model.name="";model.format="stl-binary";
+  return model;
+}
+function isBinarySTL(input){
+  var view=toDataView(input);
+  if(!view||view.byteLength<84)return false;
+  var count=view.getUint32(80,true);
+  return 84+count*50===view.byteLength;
+}
+function parseSTL(input){
+  if(typeof input==="string")return parseSTLAscii(input);
+  if(isBinarySTL(input))return parseSTLBinary(input);
+  // Fall back to text decoding (some ASCII STLs arrive as buffers).
+  var view=toDataView(input);
+  if(view){
+    var bytes=new Uint8Array(view.buffer,view.byteOffset,view.byteLength);
+    var text="";
+    for(var i=0;i<bytes.length;i+=8192){
+      text+=String.fromCharCode.apply(null,bytes.subarray(i,i+8192));
+    }
+    if(/facet/.test(text))return parseSTLAscii(text);
+    return parseSTLBinary(input);
+  }
+  throw new Error("無法辨識的 STL 內容");
+}
+function parseModel(filename,input){
+  var ext=String(filename||"").toLowerCase().split(".").pop();
+  if(ext==="obj"){
+    var text=typeof input==="string"?input:decodeText(input);
+    return parseOBJ(text);
+  }
+  if(ext==="stl")return parseSTL(input);
+  // Unknown extension: sniff content.
+  if(typeof input==="string")return /^\s*(solid|facet)/m.test(input)?parseSTLAscii(input):parseOBJ(input);
+  return isBinarySTL(input)?parseSTLBinary(input):parseModel("model.obj",input);
+}
+function decodeText(input){
+  var view=toDataView(input);if(!view)return String(input||"");
+  var bytes=new Uint8Array(view.buffer,view.byteOffset,view.byteLength);
+  if(typeof TextDecoder!=="undefined")return new TextDecoder("utf-8").decode(bytes);
+  var text="";
+  for(var i=0;i<bytes.length;i+=8192)text+=String.fromCharCode.apply(null,bytes.subarray(i,i+8192));
+  return text;
+}
+// ---------- sample models ----------
+function cubeModel(){
+  var v=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+  var quads=[[0,3,2,1],[4,5,6,7],[0,1,5,4],[2,3,7,6],[1,2,6,5],[0,4,7,3]];
+  var faces=[];
+  quads.forEach(function(q){faces.push([q[0],q[1],q[2]],[q[0],q[2],q[3]]);});
+  return{vertices:v,faces:faces,name:"立方體",format:"sample"};
+}
+function icosahedronModel(){
+  var t=(1+Math.sqrt(5))/2;
+  var v=[[-1,t,0],[1,t,0],[-1,-t,0],[1,-t,0],[0,-1,t],[0,1,t],[0,-1,-t],[0,1,-t],[t,0,-1],[t,0,1],[-t,0,-1],[-t,0,1]]
+    .map(normalize);
+  var f=[[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],
+         [3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
+  return{vertices:v,faces:f,name:"二十面體",format:"sample"};
+}
+function torusModel(ringSeg,tubeSeg,R,r){
+  ringSeg=ringSeg||56;tubeSeg=tubeSeg||28;if(R==null)R=0.72;if(r==null)r=0.3;
+  var vertices=[],faces=[];
+  for(var i=0;i<=ringSeg;i++){
+    var u=i/ringSeg*Math.PI*2;
+    for(var j=0;j<=tubeSeg;j++){
+      var v=j/tubeSeg*Math.PI*2;
+      var cx=Math.cos(u),sz=Math.sin(u);
+      vertices.push([(R+r*Math.cos(v))*cx,r*Math.sin(v),(R+r*Math.cos(v))*sz]);
+    }
+  }
+  for(var a=0;a<ringSeg;a++)for(var b=0;b<tubeSeg;b++){
+    var p=a*(tubeSeg+1)+b,q=p+tubeSeg+1;
+    faces.push([p,q,p+1],[q,q+1,p+1]);
+  }
+  return{vertices:vertices,faces:faces,name:"環面",format:"sample"};
+}
+function tubeAlongCurve(points,radius,radialSeg,closed){
+  var vertices=[],faces=[],n=points.length;
+  for(var i=0;i<n;i++){
+    var prev=points[(i-1+n)%n],next=points[(i+1)%n];
+    var tangent=normalize(sub(next,prev));
+    var up=Math.abs(tangent[1])>0.9?[1,0,0]:[0,1,0];
+    var side=normalize(cross(up,tangent));
+    var normal=normalize(cross(tangent,side));
+    var rad=typeof radius==="function"?radius(i/(n-1)):radius;
+    for(var j=0;j<=radialSeg;j++){
+      var a=j/radialSeg*Math.PI*2;
+      var dir=[normal[0]*Math.cos(a)+side[0]*Math.sin(a),
+               normal[1]*Math.cos(a)+side[1]*Math.sin(a),
+               normal[2]*Math.cos(a)+side[2]*Math.sin(a)];
+      vertices.push([points[i][0]+dir[0]*rad,points[i][1]+dir[1]*rad,points[i][2]+dir[2]*rad]);
+    }
+  }
+  var rings=closed?n:n-1;
+  for(var r2=0;r2<rings;r2++){
+    var rNext=(r2+1)%n;
+    for(var s=0;s<radialSeg;s++){
+      var p=r2*(radialSeg+1)+s,q=rNext*(radialSeg+1)+s;
+      faces.push([p,q,p+1],[q,q+1,p+1]);
+    }
+  }
+  return{vertices:vertices,faces:faces};
+}
+function torusKnotModel(){
+  var points=[],steps=220,p=2,q=3;
+  for(var i=0;i<steps;i++){
+    var t=i/steps*Math.PI*2;
+    var r=0.62+0.26*Math.cos(q*t);
+    points.push([r*Math.cos(p*t),0.34*Math.sin(q*t),r*Math.sin(p*t)]);
+  }
+  var model=tubeAlongCurve(points,0.17,18,true);
+  model.name="環面扭結";model.format="sample";
+  return model;
+}
+function latheModel(profile,segments){
+  var vertices=[],faces=[];
+  for(var i=0;i<=segments;i++){
+    var a=i/segments*Math.PI*2,ca=Math.cos(a),sa=Math.sin(a);
+    profile.forEach(function(pr){vertices.push([pr[0]*ca,pr[1],pr[0]*sa]);});
+  }
+  var rows=profile.length;
+  for(var s=0;s<segments;s++)for(var r=0;r<rows-1;r++){
+    var p=s*rows+r,q=p+rows;
+    faces.push([p,q,p+1],[q,q+1,p+1]);
+  }
+  return{vertices:vertices,faces:faces};
+}
+function mergeModels(parts){
+  var vertices=[],faces=[];
+  parts.forEach(function(part){
+    var off=vertices.length;
+    part.vertices.forEach(function(v){vertices.push(v);});
+    part.faces.forEach(function(f){faces.push([f[0]+off,f[1]+off,f[2]+off]);});
+  });
+  return{vertices:vertices,faces:faces};
+}
+function transformModel(model,scale,offset){
+  return{
+    vertices:model.vertices.map(function(v){
+      return[v[0]*scale[0]+offset[0],v[1]*scale[1]+offset[1],v[2]*scale[2]+offset[2]];
+    }),
+    faces:model.faces
+  };
+}
+function teapotModel(){
+  // Lathe body + lid, tapered spout tube, handle arc tube, knob. An approximation, not Utah data.
+  var profile=[[0.001,-0.52],[0.42,-0.52],[0.68,-0.38],[0.8,-0.1],[0.78,0.18],[0.62,0.38],[0.4,0.46],[0.42,0.54],[0.3,0.6],[0.12,0.64],[0.001,0.65]];
+  var body=latheModel(profile,48);
+  var spoutPts=[];
+  for(var i=0;i<=14;i++){
+    var t=i/14;
+    spoutPts.push([0.62+0.55*t,-0.12+0.62*t*t,0]);
+  }
+  var spout=tubeAlongCurve(spoutPts,function(t){return 0.17*(1-t)+0.075*t;},16,false);
+  var handlePts=[];
+  for(var j=0;j<=18;j++){
+    var a=-Math.PI*0.42+(j/18)*Math.PI*0.95;
+    handlePts.push([-0.72-0.34*Math.sin(a),0.02+0.42*Math.cos(a)*0.9,0]);
+  }
+  var handle=tubeAlongCurve(handlePts,0.075,14,false);
+  var knob=transformModel(icosahedronModel(),[0.11,0.11,0.11],[0,0.72,0]);
+  var model=mergeModels([body,spout,handle,knob]);
+  model.name="近似茶壺";model.format="sample";
+  return model;
+}
+var SAMPLES={cube:cubeModel,icosahedron:icosahedronModel,torus:torusModel,torusKnot:torusKnotModel,teapot:teapotModel};
+// ---------- geometry / projection ----------
+function computeBounds(vertices){
+  if(!vertices.length)return{min:[0,0,0],max:[0,0,0],size:[0,0,0],center:[0,0,0],radius:0};
+  var min=vertices[0].slice(),max=vertices[0].slice();
+  vertices.forEach(function(v){
+    for(var i=0;i<3;i++){if(v[i]<min[i])min[i]=v[i];if(v[i]>max[i])max[i]=v[i];}
+  });
+  var center=[(min[0]+max[0])/2,(min[1]+max[1])/2,(min[2]+max[2])/2];
+  var radius=0;
+  vertices.forEach(function(v){radius=Math.max(radius,Math.hypot(v[0]-center[0],v[1]-center[1],v[2]-center[2]));});
+  return{min:min,max:max,size:[max[0]-min[0],max[1]-min[1],max[2]-min[2]],center:center,radius:radius};
+}
+function modelStats(model){
+  var b=computeBounds(model.vertices);
+  return{
+    name:model.name||"",format:model.format||"",
+    vertexCount:model.vertices.length,faceCount:model.faces.length,
+    bounds:b
+  };
+}
+function normalizeModel(model){
+  var b=computeBounds(model.vertices);
+  var s=b.radius>1e-12?1/b.radius:1;
+  return{
+    vertices:model.vertices.map(function(v){
+      return[(v[0]-b.center[0])*s,(v[1]-b.center[1])*s,(v[2]-b.center[2])*s];
+    }),
+    faces:model.faces,name:model.name,format:model.format
+  };
+}
+function rotatePoint(p,rx,ry){
+  // yaw around Y, then pitch around X. +z points toward the viewer.
+  var cy=Math.cos(ry),sy=Math.sin(ry),cx=Math.cos(rx),sx=Math.sin(rx);
+  var x=p[0]*cy+p[2]*sy;
+  var z=-p[0]*sy+p[2]*cy;
+  var y=p[1]*cx-z*sx;
+  z=p[1]*sx+z*cx;
+  return[x,y,z];
+}
+function projectPoint(p,opts){
+  opts=opts||{};
+  var width=opts.width||W,height=opts.height||H;
+  var scale=opts.scale==null?Math.min(width,height)*0.36:opts.scale;
+  var cam=opts.cameraDist==null?4:opts.cameraDist;
+  var r=rotatePoint(p,opts.rx||0,opts.ry||0);
+  var denom=Math.max(0.2,cam-r[2]);
+  var persp=cam/denom;
+  return{
+    x:width/2+(opts.panX||0)+r[0]*scale*persp,
+    y:height/2+(opts.panY||0)-r[1]*scale*persp,
+    depth:r[2],persp:persp,rotated:r
+  };
+}
+var LIGHT_DIR=normalize([-0.45,0.75,0.85]);
+function lightingIntensity(normal,lightDir){
+  var d=dot(normalize(normal),normalize(lightDir||LIGHT_DIR));
+  return 0.22+0.78*Math.max(0,d);
+}
+function hexToRgb(hex){
+  var n=parseInt(String(hex).replace("#",""),16);
+  return[(n>>16)&255,(n>>8)&255,n&255];
+}
+function shadeColor(hex,intensity){
+  var rgb=hexToRgb(hex);
+  var c=rgb.map(function(v){return Math.max(0,Math.min(255,Math.round(v*intensity)));});
+  return "rgb("+c[0]+","+c[1]+","+c[2]+")";
+}
+// ---------- state ----------
+var state={
+  width:W,height:H,model:null,renderModel:null,modelName:"",
+  mode:"solid",color:"#f59e0b",autoRotate:true,cullBackfaces:false,
+  rx:-0.42,ry:0.65,zoom:1,panX:0,panY:0,cameraDist:4,frame:0
+};
+var canvas=null,ctx=null;
+try{canvas=document.getElementById("cv");ctx=canvas?canvas.getContext("2d"):null;}catch(e){ctx=null;}
+function setModel(model,name){
+  if(!model||!model.vertices.length||!model.faces.length){
+    setMessage("這個檔案裡找不到可顯示的三角形面。",true);
+    return false;
+  }
+  state.model=model;
+  state.renderModel=normalizeModel(model);
+  state.modelName=name||model.name||"未命名模型";
+  setMessage("已載入「"+state.modelName+"」："+model.vertices.length.toLocaleString()+" 個頂點、"+
+             model.faces.length.toLocaleString()+" 個三角形面（本機解析，未上傳）。",false);
+  updateStats();draw();
+  return true;
+}
+function loadSample(key){
+  var fn=SAMPLES[key];
+  if(!fn)return false;
+  var sel=document.getElementById("sample");
+  if(sel)sel.value=key;
+  return setModel(fn());
+}
+function setMode(mode){
+  if(["solid","wireframe","points"].indexOf(mode)<0)return false;
+  state.mode=mode;
+  [["modeSolid","solid"],["modeWireframe","wireframe"],["modePoints","points"]].forEach(function(pair){
+    var el=document.getElementById(pair[0]);
+    if(el)el.setAttribute("aria-pressed",mode===pair[1]?"true":"false");
+  });
+  draw();return true;
+}
+function resetView(){
+  state.rx=-0.42;state.ry=0.65;state.zoom=1;state.panX=0;state.panY=0;draw();
+}
+function advance(dtSeconds){
+  if(state.autoRotate)state.ry+=(dtSeconds==null?1/60:dtSeconds)*0.55;
+  state.frame++;
+  draw();
+}
+function fmt(n){return Number(n).toLocaleString("zh-Hant",{maximumFractionDigits:3});}
+function updateStats(){
+  var el=document.getElementById("stats");if(!el||!state.model)return;
+  var s=modelStats(state.model),b=s.bounds;
+  var items=[
+    ["模型",state.modelName],
+    ["格式",s.format||"—"],
+    ["頂點數",s.vertexCount.toLocaleString()],
+    ["三角形面數",s.faceCount.toLocaleString()],
+    ["尺寸 X × Y × Z",fmt(b.size[0])+" × "+fmt(b.size[1])+" × "+fmt(b.size[2])],
+    ["中心","("+b.center.map(fmt).join(", ")+")"],
+    ["包圍球半徑",fmt(b.radius)]
+  ];
+  el.innerHTML="";
+  items.forEach(function(item){
+    var d=document.createElement("div");d.className="stat";
+    var span=document.createElement("span");span.textContent=item[0];
+    var bold=document.createElement("b");bold.textContent=item[1];
+    d.appendChild(span);d.appendChild(bold);el.appendChild(d);
+  });
+}
+function setMessage(text,isError){
+  var el=document.getElementById("msg");if(!el)return;
+  el.textContent=text;el.className=isError?"error":"muted";
+}
+function draw(){
+  if(!ctx||!state.renderModel)return;
+  var model=state.renderModel;
+  ctx.clearRect(0,0,state.width,state.height);
+  var grad=ctx.createRadialGradient(state.width/2,state.height*0.38,60,state.width/2,state.height/2,state.width*0.72);
+  grad.addColorStop(0,"#1c2c44");grad.addColorStop(1,"#0a0f16");
+  ctx.fillStyle=grad;ctx.fillRect(0,0,state.width,state.height);
+  // ground grid hint
+  ctx.strokeStyle="rgba(120,160,220,.14)";ctx.lineWidth=1;
+  for(var g=-4;g<=4;g++){
+    var a=projectPoint([g/4,-1.12,-1],viewOpts()),b=projectPoint([g/4,-1.12,1],viewOpts());
+    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+    var c=projectPoint([-1,-1.12,g/4],viewOpts()),d=projectPoint([1,-1.12,g/4],viewOpts());
+    ctx.beginPath();ctx.moveTo(c.x,c.y);ctx.lineTo(d.x,d.y);ctx.stroke();
+  }
+  var opts=viewOpts();
+  var projected=model.vertices.map(function(v){return projectPoint(v,opts);});
+  if(state.mode==="points"){
+    ctx.fillStyle=state.color;
+    projected.slice().sort(function(a,b){return a.depth-b.depth;}).forEach(function(p){
+      ctx.beginPath();ctx.arc(p.x,p.y,Math.max(1,2.1*p.persp*state.zoom),0,Math.PI*2);ctx.fill();
+    });
+    return;
+  }
+  var drawFaces=model.faces.map(function(face,i){
+    var pts=face.map(function(idx){return projected[idx];});
+    var depth=(pts[0].depth+pts[1].depth+pts[2].depth)/3;
+    var n=faceNormal(pts[0].rotated,pts[1].rotated,pts[2].rotated);
+    return{face:face,pts:pts,depth:depth,normal:n,index:i};
+  }).sort(function(a,b){return a.depth-b.depth;}); // painter: far first
+  drawFaces.forEach(function(item){
+    if(state.cullBackfaces&&state.mode==="solid"&&item.normal[2]<=0)return;
+    ctx.beginPath();
+    item.pts.forEach(function(p,k){if(k===0)ctx.moveTo(p.x,p.y);else ctx.lineTo(p.x,p.y);});
+    ctx.closePath();
+    if(state.mode==="solid"){
+      ctx.fillStyle=shadeColor(state.color,lightingIntensity(item.normal));
+      ctx.fill();
+      ctx.strokeStyle="rgba(0,0,0,.16)";ctx.lineWidth=0.6;ctx.stroke();
+    }else{
+      ctx.strokeStyle=shadeColor(state.color,0.35+0.65*Math.abs(item.normal[2]));
+      ctx.lineWidth=1;ctx.stroke();
+    }
+  });
+}
+function viewOpts(){
+  return{width:state.width,height:state.height,rx:state.rx,ry:state.ry,
+         scale:Math.min(state.width,state.height)*0.36*state.zoom,
+         cameraDist:state.cameraDist,panX:state.panX,panY:state.panY};
+}
+function exportPNG(){
+  if(!canvas||!canvas.toDataURL)return null;
+  draw();
+  try{
+    var url=canvas.toDataURL("image/png");
+    var a=document.createElement("a");a.href=url;a.download="model-viewer.png";
+    document.body.appendChild(a);a.click();a.remove();
+    return url;
+  }catch(e){return null;}
+}
+function handleFile(file){
+  if(!file)return Promise.resolve(false);
+  return file.arrayBuffer().then(function(buffer){
+    try{
+      var model=parseModel(file.name,buffer);
+      return setModel(model,file.name);
+    }catch(err){
+      setMessage("讀取失敗："+err.message+"（支援 .obj 與 .stl）",true);
+      return false;
+    }
+  });
+}
+// ---- UI wiring ----
+document.getElementById("file").addEventListener("change",function(e){
+  if(e.target.files&&e.target.files[0])handleFile(e.target.files[0]);
+});
+document.getElementById("sample").addEventListener("change",function(e){loadSample(e.target.value);});
+document.getElementById("modeSolid").addEventListener("click",function(){setMode("solid");});
+document.getElementById("modeWireframe").addEventListener("click",function(){setMode("wireframe");});
+document.getElementById("modePoints").addEventListener("click",function(){setMode("points");});
+document.getElementById("color").addEventListener("input",function(e){state.color=e.target.value;draw();});
+document.getElementById("autoRotate").addEventListener("change",function(e){state.autoRotate=e.target.checked;});
+document.getElementById("cull").addEventListener("change",function(e){state.cullBackfaces=e.target.checked;draw();});
+document.getElementById("resetView").addEventListener("click",resetView);
+document.getElementById("exportPng").addEventListener("click",exportPNG);
+// ---- orbit / zoom / pan / pinch / drop ----
+var pointers={},lastPinch=0;
+if(canvas){
+  canvas.addEventListener("contextmenu",function(e){e.preventDefault();});
+  canvas.addEventListener("pointerdown",function(e){
+    pointers[e.pointerId]={x:e.clientX,y:e.clientY,button:e.button,shift:e.shiftKey};
+    try{canvas.setPointerCapture(e.pointerId);}catch(err){}
+    state.autoRotate=false;
+    var cb=document.getElementById("autoRotate");if(cb)cb.checked=false;
+  });
+  canvas.addEventListener("pointermove",function(e){
+    var prev=pointers[e.pointerId];
+    if(!prev)return;
+    var dx=e.clientX-prev.x,dy=e.clientY-prev.y;
+    pointers[e.pointerId]={x:e.clientX,y:e.clientY,button:prev.button,shift:prev.shift};
+    var ids=Object.keys(pointers);
+    if(ids.length===2){
+      var a=pointers[ids[0]],b=pointers[ids[1]];
+      var dist=Math.hypot(a.x-b.x,a.y-b.y);
+      if(lastPinch>0&&dist>0)state.zoom=Math.max(0.25,Math.min(6,state.zoom*dist/lastPinch));
+      lastPinch=dist;draw();return;
+    }
+    if(prev.button===2||prev.shift){state.panX+=dx;state.panY+=dy;}
+    else{
+      state.ry+=dx*0.008;
+      state.rx=Math.max(-1.5,Math.min(1.5,state.rx+dy*0.008));
+    }
+    draw();
+  });
+  function endPointer(e){delete pointers[e.pointerId];if(Object.keys(pointers).length<2)lastPinch=0;}
+  canvas.addEventListener("pointerup",endPointer);
+  canvas.addEventListener("pointercancel",endPointer);
+  canvas.addEventListener("wheel",function(e){
+    e.preventDefault();
+    state.zoom=Math.max(0.25,Math.min(6,state.zoom*(e.deltaY<0?1.1:0.9)));
+    draw();
+  },{passive:false});
+  canvas.addEventListener("dragover",function(e){e.preventDefault();canvas.classList.add("dragover");});
+  canvas.addEventListener("dragleave",function(){canvas.classList.remove("dragover");});
+  canvas.addEventListener("drop",function(e){
+    e.preventDefault();canvas.classList.remove("dragover");
+    var file=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];
+    if(file)handleFile(file);
+  });
+}
+loadSample("torusKnot");
+if(ctx&&typeof requestAnimationFrame==="function"){
+  var last=0;
+  var loop=function(ts){
+    var dt=last?Math.min(0.05,(ts-last)/1000):1/60;last=ts;
+    if(state.autoRotate)advance(dt);
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+window.__app={
+  state:state,SAMPLES:SAMPLES,
+  parseOBJ:parseOBJ,parseSTL:parseSTL,parseSTLAscii:parseSTLAscii,
+  parseSTLBinary:parseSTLBinary,isBinarySTL:isBinarySTL,parseModel:parseModel,
+  cubeModel:cubeModel,icosahedronModel:icosahedronModel,torusModel:torusModel,
+  torusKnotModel:torusKnotModel,teapotModel:teapotModel,
+  faceNormal:faceNormal,computeBounds:computeBounds,modelStats:modelStats,
+  normalizeModel:normalizeModel,rotatePoint:rotatePoint,projectPoint:projectPoint,
+  lightingIntensity:lightingIntensity,shadeColor:shadeColor,hexToRgb:hexToRgb,
+  setModel:setModel,loadSample:loadSample,setMode:setMode,resetView:resetView,
+  advance:advance,draw:draw,exportPNG:exportPNG,handleFile:handleFile,
+  cross:cross,dot:dot,normalize:normalize,LIGHT_DIR:LIGHT_DIR
+};
+})();
+</script>
+</body></html>
